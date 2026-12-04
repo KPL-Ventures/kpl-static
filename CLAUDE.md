@@ -19,7 +19,6 @@ bun install           # install deps
 bun run dev           # dev server (default http://localhost:3000)
 bun run build         # produces ./out/ static export — no server output
 bun run lint          # next lint
-bunx shadcn@latest add <name|url>   # add a shadcn or registry component
 ```
 
 There is no test suite.
@@ -35,34 +34,29 @@ This site is a fully **static export** (`output: "export"` in `next.config.ts`) 
 
 ## Architecture
 
-### Page composition
+### Pages
 
-There is **one page** ([src/app/page.tsx](src/app/page.tsx)) that stitches together section components in [src/components/sections/](src/components/sections/). Inter-section navigation uses hash anchors (`#pitch`, `#portfolio`, etc.) — no router routes. Adding a "page" almost always means adding a section component, not a new route, unless the content is large enough to warrant a separate static HTML.
+Two static routes, reproducing the "stitched" design reference (`~/Desktop/kpl/landing/Pixel.dc.html`, `~/Desktop/kpl/about/About.dc.html`) 1:1:
 
-The design originated as an HTML/CSS/JS bundle in `/tmp/design/kpl-ventures-design-system/` (KPL Ventures Design System handoff). Section components reproduce that visual output 1:1.
+- `/` ([src/app/page.tsx](src/app/page.tsx)) — a 5000px scroll story. [src/components/stitch-story.tsx](src/components/stitch-story.tsx) pins a canvas (`.stage`, sticky) and snaps between six beats via `.snap` spans (`scroll-snap-type` is only applied to `html:has(.snap)`).
+- `/about/` ([src/app/about/page.tsx](src/app/about/page.tsx)) — monospace text; each line sews in via [src/components/stitch-in.tsx](src/components/stitch-in.tsx).
+
+Shared chrome: [src/components/site-header.tsx](src/components/site-header.tsx), [src/components/site-footer.tsx](src/components/site-footer.tsx). The favicon is [src/app/icon.svg](src/app/icon.svg).
+
+### Stitch canvas
+
+[src/lib/stitch-engine.ts](src/lib/stitch-engine.ts) is a plain class that owns all canvas state (stitch positions, beat targets, globe projection, world map, routes). Geometry, easings and timings are copied from the design reference — change them there first, not by feel. The React component only wires it up with `motion/react`: `useScroll` → `engine.readScroll()`, `useAnimationFrame` → `engine.draw()`. The engine reports beat / button rect / ready / scroll length through callbacks; React state changes only on those events, never per frame.
+
+[src/lib/land.ts](src/lib/land.ts) is the 3° land bitmap (Natural Earth 110m) used by the globe and map.
+
+### Motion
+
+DOM animation uses `motion/react` (button and hint fades, arrow nudge, about-page line reveals). Keep to `opacity`, `transform` and `clip-path` so Motion hands them to WAAPI; the design's `steps(n)` timing uses Motion's `steps()` easing.
 
 ### Styling
 
-Everything routes through [src/app/globals.css](src/app/globals.css). It's structured as:
+Plain CSS in [src/app/globals.css](src/app/globals.css) — no Tailwind, no component library. Brand colours are `--kpl-red` (#ED3237) and `--kpl-cream` (#F6E7CF); `--kpl-gutter` is the shared horizontal padding. Fonts load via `next/font/google` in [src/app/layout.tsx](src/app/layout.tsx): `--font-inter-tight` (site) and `--font-jetbrains-mono` (about body).
 
-1. **`@theme inline`** — exposes KPL tokens (`--color-kpl-red`, etc.) and font families to Tailwind 4's utility generator.
-2. **`:root` / `.dark`** — sets KPL brand variables (`--kpl-red`, `--paper`, `--ink`, `--charcoal`, …) _and_ maps them onto shadcn's semantic tokens (`--background`, `--foreground`, `--primary`, `--card`, …). **Don't add new brand colors here** — extend by reusing existing tokens.
-3. **Component utility classes** — `kpl-section`, `kpl-container`, `hero`, `process-grid`, `tm-roster`, `pf-card`, `cta-strip`, `faq`, `kpl-footer`, `pitch-shell`, etc. Section components compose these by className rather than inlining styles.
+### Contact
 
-**Critical gotcha:** sections use both `.kpl-section` _and_ `.kpl-container` on the same element. `.kpl-container` provides horizontal gutter padding. `.kpl-section` and `.hero` must therefore set `padding-top`/`padding-bottom` **explicitly** — never the `padding` shorthand, which silently wipes the horizontal gutter from `.kpl-container` and leaves mobile sections with zero left/right margin.
-
-Fonts are loaded via `next/font/google` in [src/app/layout.tsx](src/app/layout.tsx) as `--font-inter` (sans) and `--font-fraunces` (display, used for all headings).
-
-### Hero globe
-
-[src/components/sections/hero.tsx](src/components/sections/hero.tsx) uses [src/components/ui/globe.tsx](src/components/ui/globe.tsx) — Aceternity's `github-globe` component (registry: `https://ui.aceternity.com/registry/globe.json`). It depends on `three`, `three-globe`, `@react-three/fiber@alpha`, `@react-three/drei` and reads country geometry from [src/data/globe.json](src/data/globe.json).
-
-The globe is dynamically imported with `{ ssr: false }` because `three-globe` touches `window` during construction. Pure-color knobs (`globeColor`, `polygonColor`, atmosphere, arc colors) live in `hero.tsx` as `globeConfig` and `sampleArcs` — tweak these for visual changes; the underlying component is opinionated and not meant to be edited.
-
-### Contact / forms
-
-Static export means no server actions / API routes. The "pitch" CTA is a [Contact section](src/components/sections/contact.tsx) that opens `mailto:` with a pre-filled subject + founder template body. All `href="#contact"` anchors throughout the site scroll to this section.
-
-### Adding shadcn components
-
-`components.json` is configured with style `radix-nova`, base color `neutral`, alias `@/components/ui`. Use `bunx shadcn@latest add <component>` rather than hand-rolling. Several third-party registries (Aceternity, reactbits) work via the same `bunx shadcn@latest add <url>` form — see the globe install for an example. Reactbits _pro_ is license-gated; Aceternity is free.
+Static export means no server actions / API routes. All contact is `mailto:` links built from [src/lib/site.ts](src/lib/site.ts).
